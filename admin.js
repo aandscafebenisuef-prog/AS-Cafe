@@ -231,17 +231,15 @@ async function tables(){const r=await db.from("cafe_tables").select("*").order("
 async function settingsView(){
  if(!settings){const r=await db.from("cafe_settings").select("*").limit(1).maybeSingle();settings=r.data}
  if(!settings)return $("#view").innerHTML='<div class="notice">تعذر تحميل الإعدادات.</div>';
- $("#view").innerHTML='<div class="form-card"><h3>إعدادات الفاتورة واستقبال الطلبات</h3><form id="sf" class="form-grid"><label>اسم الكافيه<input name="cafe_name" value="'+(settings.cafe_name||"M&H")+'"></label><label>العملة<input name="currency" value="'+(settings.currency||"EGP")+'"></label><label>الضريبة %<input name="tax_percent" type="number" step=".01" value="'+settings.tax_percent+'"></label><label>الخدمة %<input name="service_percent" type="number" step=".01" value="'+settings.service_percent+'"></label><label>رقم واتساب استقبال الطلبات<input name="whatsapp_number" type="tel" inputmode="tel" placeholder="201xxxxxxxxx" value="'+(settings.whatsapp_number||"201515899765")+'" required><small>اكتب الرقم بكود الدولة، بدون + أو مسافات. مثال: 201515899765</small></label><div><button class="primary-btn">حفظ</button></div></form></div>';
+ const waDefaults={order_number:true,customer_name:true,customer_phone:true,table_number:true,items:true,item_prices:true,modifiers:true,item_notes:true,subtotal:true,tax:true,service:true,total:true,order_note:true};
+ const waFields={...waDefaults,...(settings.whatsapp_fields||{})};
+ const waOptions=[["order_number","رقم الطلب"],["customer_name","اسم العميل"],["customer_phone","رقم العميل"],["table_number","رقم الطاولة"],["items","أسماء المنتجات والكميات"],["item_prices","أسعار المنتجات"],["modifiers","الإضافات"],["item_notes","ملاحظات المنتجات"],["subtotal","المجموع الفرعي"],["tax","الضريبة"],["service","الخدمة"],["total","الإجمالي النهائي"],["order_note","ملاحظة الطلب"]];
+ $("#view").innerHTML='<div class="form-card"><h3>إعدادات الفاتورة واستقبال الطلبات</h3><form id="sf" class="form-grid"><label>اسم الكافيه<input name="cafe_name" value="'+(settings.cafe_name||"M&H")+'"></label><label>العملة<input name="currency" value="'+(settings.currency||"EGP")+'"></label><label>الضريبة %<input name="tax_percent" type="number" step=".01" value="'+settings.tax_percent+'"></label><label>الخدمة %<input name="service_percent" type="number" step=".01" value="'+settings.service_percent+'"></label><label>رقم واتساب استقبال الطلبات<input name="whatsapp_number" type="tel" inputmode="tel" placeholder="201xxxxxxxxx" value="'+(settings.whatsapp_number||"201515899765")+'" required><small>اكتب الرقم بكود الدولة، بدون + أو مسافات. مثال: 201515899765</small></label><section class="form-card" style="grid-column:1/-1"><h3>تفاصيل الطلب المرسلة إلى واتساب</h3><p>فعّل التفاصيل التي تريد إرسالها، وأوقف أي تفاصيل لا تريد ظهورها في رسالة واتساب.</p><div class="form-grid">'+waOptions.map(([key,title])=>'<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="wa_'+key+'" '+(waFields[key]?'checked':'')+'> '+title+'</label>').join("")+'</div></section><div><button class="primary-btn">حفظ</button></div></form></div>';
  $("#sf").onsubmit=async e=>{
-  e.preventDefault();const f=new FormData(e.target),wa=String(f.get("whatsapp_number")||"").replace(/\D/g,"");
+  e.preventDefault();const f=new FormData(e.target),wa=String(f.get("whatsapp_number")||"").replace(/\\D/g,"");
   if(!/^[1-9][0-9]{7,14}$/.test(wa))return toast("رقم واتساب غير صالح؛ استخدم كود الدولة بدون +");
-  const r=await db.from("cafe_settings").update({cafe_name:f.get("cafe_name"),currency:f.get("currency"),tax_percent:Number(f.get("tax_percent")),service_percent:Number(f.get("service_percent")),whatsapp_number:wa,updated_at:new Date().toISOString()}).eq("id",settings.id);
-  if(r.error)toast("تعذر الحفظ: "+r.error.message);else{toast("تم حفظ الإعدادات");settings={...settings,cafe_name:f.get("cafe_name"),currency:f.get("currency"),tax_percent:Number(f.get("tax_percent")),service_percent:Number(f.get("service_percent")),whatsapp_number:wa}}
+  const whatsapp_fields={};waOptions.forEach(([key])=>{whatsapp_fields[key]=f.get("wa_"+key)==="on"});
+  const patch={cafe_name:f.get("cafe_name"),currency:f.get("currency"),tax_percent:Number(f.get("tax_percent")),service_percent:Number(f.get("service_percent")),whatsapp_number:wa,whatsapp_fields,updated_at:new Date().toISOString()};
+  const r=await db.from("cafe_settings").update(patch).eq("id",settings.id);
+  if(r.error)toast("تعذر الحفظ: "+r.error.message);else{toast("تم حفظ الإعدادات");settings={...settings,...patch}}
  };
-}
-document.addEventListener("DOMContentLoaded",()=>{
-  document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{currentView=b.dataset.view;renderView()}));
-  const notificationButton=$("#enableNotifications");if(notificationButton)notificationButton.addEventListener("click",requestOrderNotifications);
-  updateNotificationButton();
-  boot();
-});
