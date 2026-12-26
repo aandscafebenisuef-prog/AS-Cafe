@@ -131,13 +131,14 @@ async function enter(){
   $("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderView();startOrderMonitor();
 }
 async function renderView(){
-  const t={orders:"الطلبات",products:"المنتجات",categories:"الأقسام",tables:"الطاولات",settings:"الإعدادات"};
+  const t={orders:"الطلبات",products:"المنتجات",categories:"الأقسام",tables:"الطاولات",reports:"التقارير",settings:"الإعدادات"};
   $("#viewTitle").textContent=t[currentView]||"الإدارة";
   document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===currentView));
   if(currentView==="orders")return orders();
   if(currentView==="products")return products();
   if(currentView==="categories")return categories();
   if(currentView==="tables")return tables();
+  if(currentView==="reports")return reports();
   return settingsView();
 }
 async function orders(){
@@ -210,6 +211,69 @@ function productForm(cats,item){
 async function categories(){const r=await db.from("categories").select("*").order("sort_order"),rows=r.data||[];$("#view").innerHTML='<div class="toolbar"><button class="primary-btn" id="newCat">+ إضافة قسم</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>القسم</th><th>الاسم الإنجليزي</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>'+rows.map(x=>"<tr><td>"+(x.icon||"•")+" "+x.name+"</td><td>"+(x.name_en||"—")+"</td><td>"+(x.active?"نشط":"مخفي")+'</td><td><button class="btn-small" data-edit-cat="'+x.id+'">تعديل</button></td></tr>').join("")+"</tbody></table></div>";$("#newCat").onclick=()=>categoryForm();document.querySelectorAll("[data-edit-cat]").forEach(b=>b.onclick=()=>categoryForm(rows.find(x=>x.id===b.dataset.editCat)))}
 function categoryForm(item){$("#view").innerHTML='<div class="form-card"><div class="notice">'+(item?"تعديل بيانات القسم.":"إضافة قسم جديد.")+'</div><form id="cf" class="form-grid"><label>اسم القسم<input name="name" value="'+(item?item.name:"")+'" required></label><label>الاسم الإنجليزي<input name="name_en" value="'+(item&&item.name_en||"")+'"></label><label>الأيقونة<input name="icon" value="'+(item&&item.icon||"")+'"></label><div><button class="primary-btn">'+(item?"حفظ التعديلات":"حفظ القسم")+'</button> <button type="button" class="secondary-btn" id="cancelCat">إلغاء</button></div></form></div>';$("#cancelCat").onclick=categories;$("#cf").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),data={name:f.get("name"),name_en:f.get("name_en")||null,icon:f.get("icon")||null};const r=item?await db.from("categories").update(data).eq("id",item.id):await db.from("categories").insert({...data,active:true});if(r.error)return toast("تعذر حفظ القسم: "+r.error.message);toast(item?"تم تعديل القسم":"تمت إضافة القسم");categories()}}
 async function tables(){const r=await db.from("cafe_tables").select("*").order("table_number",{ascending:true}),rows=(r.data||[]).slice().sort((a,b)=>{const an=Number(a.table_number),bn=Number(b.table_number);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:String(a.table_number||"").localeCompare(String(b.table_number||""),"ar",{numeric:true})}),active=rows.filter(x=>x.active).length;let html='<div class="stats"><div class="stat"><small>إجمالي الطاولات</small><b>'+rows.length+'</b></div><div class="stat"><small>الطاولات النشطة</small><b>'+active+'</b></div></div><div class="toolbar"><button class="primary-btn" id="addTable">+ إضافة طاولة</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>رقم الطاولة</th><th>الحالة</th><th></th></tr></thead><tbody>'+rows.map(x=>'<tr><td>طاولة '+x.table_number+"</td><td>"+(x.active?"نشطة":"موقوفة")+'</td><td><button class="btn-small" data-table-toggle="'+x.id+'" data-active="'+x.active+'">'+(x.active?"إيقاف":"تفعيل")+"</button></td></tr>").join("")+"</tbody></table></div>";$("#view").innerHTML=html;$("#addTable").onclick=async()=>{const number=prompt("رقم الطاولة:");if(!number)return;const r=await db.from("cafe_tables").insert({table_number:String(number),active:true});if(r.error)toast("رقم الطاولة موجود بالفعل أو غير صالح");else tables()};document.querySelectorAll("[data-table-toggle]").forEach(b=>b.onclick=async()=>{const r=await db.from("cafe_tables").update({active:b.dataset.active!=="true"}).eq("id",b.dataset.tableToggle);if(r.error)toast("تعذر تغيير حالة الطاولة");else tables()})}
+
+function dateInputValue(d){const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,10)}
+function escapeReport(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function reports(){
+ const today=new Date(),defaultFrom=new Date(today);defaultFrom.setDate(defaultFrom.getDate()-29);
+ const savedFrom=localStorage.getItem("mh_reports_from")||dateInputValue(defaultFrom);
+ const savedTo=localStorage.getItem("mh_reports_to")||dateInputValue(today);
+ const view=$("#view");
+ view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+savedFrom+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+savedTo+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير CSV لـ Excel</button></div><div class="notice" id="reportNotice">جاري تحميل التقارير...</div>';
+ const load=async()=>{
+  const from=$("#reportFrom").value,to=$("#reportTo").value;
+  if(!from||!to)return toast("اختار تاريخ البداية والنهاية");
+  if(from>to)return toast("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
+  localStorage.setItem("mh_reports_from",from);localStorage.setItem("mh_reports_to",to);
+  const start=new Date(from+"T00:00:00").toISOString(),end=new Date(to+"T23:59:59.999").toISOString();
+  view.querySelector("#reportNotice").textContent="جاري تحميل التقارير...";
+  const r=await db.from("orders").select("id,order_number,status,total,created_at,business_date").gte("created_at",start).lte("created_at",end).order("created_at",{ascending:true}).limit(5000);
+  if(r.error){view.querySelector("#reportNotice").textContent="تعذر تحميل التقارير: "+r.error.message;return}
+  const all=r.data||[],completed=all.filter(o=>o.status==="completed");
+  const totalSales=completed.reduce((s,o)=>s+Number(o.total||0),0);
+  const avg=completed.length?totalSales/completed.length:0;
+  const completedIds=completed.map(o=>o.id);
+  let items=[];
+  if(completedIds.length){
+   const ir=await db.from("order_items").select("order_id,product_name,quantity,line_total").in("order_id",completedIds).limit(10000);
+   if(ir.error){view.querySelector("#reportNotice").textContent="تعذر تحميل تفاصيل المنتجات: "+ir.error.message;return}
+   items=ir.data||[];
+  }
+  const daily=new Map();
+  completed.forEach(o=>{const day=o.business_date||String(o.created_at||"").slice(0,10);daily.set(day,(daily.get(day)||0)+Number(o.total||0))});
+  const dailyRows=[...daily.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
+  const statuses=["new","confirmed","preparing","ready","served","completed","cancelled"];
+  const statusLabels={new:"جديد",confirmed:"تم التأكيد",preparing:"قيد التحضير",ready:"جاهز",served:"تم التقديم",completed:"مكتمل",cancelled:"ملغي"};
+  const products=new Map();
+  items.forEach(i=>{const name=i.product_name||"منتج";const old=products.get(name)||{name,units:0,sales:0};old.units+=Number(i.quantity||0);old.sales+=Number(i.line_total||0);products.set(name,old)});
+  const top=[...products.values()].sort((a,b)=>b.units-a.units||b.sales-a.sales).slice(0,5);
+  const maxDaily=Math.max(1,...dailyRows.map(x=>x[1]));
+  const maxTop=Math.max(1,...top.map(x=>x.units));
+  const completedCount=completed.length;
+  const currency=settings?.currency||"EGP";
+  const fmtMoney=n=>Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+currency;
+  let html='<div class="stats report-stats"><div class="stat"><small>إجمالي المبيعات المكتملة</small><b>'+fmtMoney(totalSales)+'</b></div><div class="stat"><small>الطلبات المكتملة</small><b>'+completedCount+'</b></div><div class="stat"><small>متوسط قيمة الطلب</small><b>'+fmtMoney(avg)+'</b></div><div class="stat"><small>إجمالي الطلبات خلال الفترة</small><b>'+all.length+'</b></div></div>';
+  html+='<section class="report-panel"><h3>المبيعات اليومية</h3><div class="report-bars">'+(dailyRows.length?dailyRows.map(([day,value])=>'<div class="report-bar-row"><span>'+escapeReport(day)+'</span><div class="report-bar-track"><i style="width:'+Math.max(1,value/maxDaily*100)+'%"></i></div><b>'+fmtMoney(value)+'</b></div>').join(""):'<div class="notice">لا توجد مبيعات مكتملة في الفترة المحددة.</div>')+'</div></section>';
+  html+='<section class="report-panel"><h3>حالات الطلبات</h3><div class="report-status-grid">'+statuses.map(s=>'<div><span>'+statusLabels[s]+'</span><b>'+all.filter(o=>o.status===s).length+'</b></div>').join("")+'</div></section>';
+  html+='<section class="report-panel"><h3>أكثر 5 منتجات مبيعًا</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>المنتج</th><th>الكمية المباعة</th><th>قيمة المبيعات</th></tr></thead><tbody>'+(top.length?top.map(p=>'<tr><td>'+escapeReport(p.name)+'</td><td>'+p.units+'</td><td class="price">'+fmtMoney(p.sales)+'</td></tr>').join(""):'<tr><td colspan="3">لا توجد منتجات مباعة في الفترة.</td></tr>')+'</tbody></table></div></section>';
+  view.querySelector("#reportNotice").remove();
+  const exportBtn=view.querySelector("#exportReports");
+  view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+from+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+to+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير CSV لـ Excel</button></div>'+html;
+  view.querySelector("#applyReports").onclick=load;
+  view.querySelector("#exportReports").onclick=()=>{
+   const rows=[["نوع التقرير","التفاصيل","القيمة"],["الفترة",from+" إلى "+to,""],["إجمالي المبيعات المكتملة","",totalSales],["عدد الطلبات المكتملة","",completedCount],["متوسط قيمة الطلب","",avg],["إجمالي الطلبات","",all.length],[],["المبيعات اليومية","التاريخ","المبيعات"]];
+   dailyRows.forEach(([d,v])=>rows.push(["مبيعات يومية",d,v]));
+   rows.push([],["حالات الطلبات","الحالة","العدد"]);statuses.forEach(s=>rows.push(["حالة الطلب",statusLabels[s],all.filter(o=>o.status===s).length]));
+   rows.push([],["أفضل المنتجات","المنتج","الكمية","قيمة المبيعات"]);top.forEach(p=>rows.push(["منتج",p.name,p.units,p.sales]));
+   const csv="\\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
+   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="MH-Reports-"+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
+  };
+ };
+ view.querySelector("#applyReports").onclick=load;
+ view.querySelector("#exportReports").onclick=()=>toast("جاري تجهيز التقرير");
+ await load();
+}
+
 async function settingsView(){
  if(!settings){const r=await db.from("cafe_settings").select("*").limit(1).maybeSingle();settings=r.data}
  if(!settings)return $("#view").innerHTML='<div class="notice">تعذر تحميل الإعدادات.</div>';
