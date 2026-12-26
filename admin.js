@@ -284,7 +284,6 @@ async function reports(){
 
  };
  view.querySelector("#applyReports").onclick=load;
- view.querySelector("#exportReports").onclick=()=>toast("جاري تجهيز التقرير");
  await load();
 }
 
