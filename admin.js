@@ -293,4 +293,19 @@ async function settingsView(){
  };
 
 }
+
+document.addEventListener("click",event=>{
+ const button=event.target.closest("[data-view]");
+ if(!button)return;
+ event.preventDefault();
+ const next=button.dataset.view;
+ if(!next||next===currentView)return;
+ currentView=next;
+ renderView().catch(error=>{
+  console.error("M&H navigation error:",error);
+  const view=document.querySelector("#view");
+  if(view)view.innerHTML='<div class="notice">تعذر فتح القسم: '+String(error?.message||"خطأ غير معروف")+'</div>';
+ });
+});
+
 boot();
