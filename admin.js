@@ -221,7 +221,7 @@ async function reports(){
  const savedFrom=localStorage.getItem("mh_reports_from")||dateInputValue(defaultFrom);
  const savedTo=localStorage.getItem("mh_reports_to")||dateInputValue(today);
  const view=$("#view");
- view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+savedFrom+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+savedTo+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير CSV لـ Excel</button></div><div class="notice" id="reportNotice">جاري تحميل التقارير...</div>';
+ view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+savedFrom+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+savedTo+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير Excel محمي</button></div><div class="notice" id="reportNotice">جاري تحميل التقارير...</div>';
  const load=async()=>{
   const from=$("#reportFrom").value,to=$("#reportTo").value;
   if(!from||!to)return toast("اختار تاريخ البداية والنهاية");
@@ -262,14 +262,26 @@ async function reports(){
   const exportBtn=view.querySelector("#exportReports");
   view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+from+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+to+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير CSV لـ Excel</button></div>'+html;
   view.querySelector("#applyReports").onclick=load;
-  view.querySelector("#exportReports").onclick=()=>{
-   const rows=[["نوع التقرير","التفاصيل","القيمة"],["الفترة",from+" إلى "+to,""],["إجمالي المبيعات المكتملة","",totalSales],["عدد الطلبات المكتملة","",completedCount],["متوسط قيمة الطلب","",avg],["إجمالي الطلبات","",all.length],[],["المبيعات اليومية","التاريخ","المبيعات"]];
-   dailyRows.forEach(([d,v])=>rows.push(["مبيعات يومية",d,v]));
-   rows.push([],["حالات الطلبات","الحالة","العدد"]);statuses.forEach(s=>rows.push(["حالة الطلب",statusLabels[s],all.filter(o=>o.status===s).length]));
-   rows.push([],["أفضل المنتجات","المنتج","الكمية","قيمة المبيعات"]);top.forEach(p=>rows.push(["منتج",p.name,p.units,p.sales]));
-   const csv="\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
-   const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="MH-Reports-"+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
+
+  view.querySelector("#exportReports").onclick=async()=>{
+   if(!window.ExcelJS){toast("مكتبة Excel لم يتم تحميلها. أعد تحميل الصفحة.");return}
+   const btn=view.querySelector("#exportReports");btn.disabled=true;btn.textContent="جاري تجهيز Excel...";
+   try{
+    const wb=new ExcelJS.Workbook();wb.creator="M&H Cafe";wb.subject="تقرير المبيعات";wb.title="M&H - تقرير الإدارة";wb.created=new Date();
+    const navy="243447",gold="D6A84F",pale="F4EBDD",white="FFFFFF",ink="25313D";
+    const setup=ws=>{ws.views=[{state:"frozen",ySplit:1}];ws.properties.defaultRowHeight=22;ws.columns.forEach(c=>{c.width=Math.max(c.width||14,14)});ws.getRow(1).height=30;ws.getRow(1).eachCell(cell=>{cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:navy}};cell.font={name:"Arial",bold:true,color:{argb:white},size:12};cell.alignment={horizontal:"center",vertical:"middle"}});ws.eachRow((row,n)=>{if(n>1){row.eachCell(cell=>{cell.font={name:"Arial",color:{argb:ink},size:11};cell.alignment={vertical:"middle",horizontal:"center"};if(n%2===0)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"F7F8FA"}}})}})};
+    const protect=async ws=>{await ws.protect("MH-Reports-Locked",{selectLockedCells:true,selectUnlockedCells:true,formatCells:false,formatColumns:false,formatRows:false,insertColumns:false,insertRows:false,deleteColumns:false,deleteRows:false,sort:false,autoFilter:false,pivotTables:false})};
+    let ws=wb.addWorksheet("ملخص التقرير",{views:[{rightToLeft:true}]});ws.columns=[{header:"البند",key:"item",width:34},{header:"القيمة",key:"value",width:26}];
+    ws.addRows([["الفترة",from+" إلى "+to],["إجمالي المبيعات المكتملة",totalSales],["عدد الطلبات المكتملة",completedCount],["متوسط قيمة الطلب",avg],["إجمالي الطلبات",all.length],["تاريخ التصدير",new Date().toLocaleString("ar-EG")]]);
+    ws.getColumn(2).numFmt='#,##0.00';setup(ws);await protect(ws);
+    ws=wb.addWorksheet("المبيعات اليومية",{views:[{rightToLeft:true}]});ws.columns=[{header:"التاريخ",key:"date",width:22},{header:"المبيعات",key:"sales",width:24}];ws.addRows(dailyRows.map(([date,sales])=>({date,sales})));ws.getColumn(2).numFmt='#,##0.00';setup(ws);await protect(ws);
+    ws=wb.addWorksheet("حالات الطلبات",{views:[{rightToLeft:true}]});ws.columns=[{header:"حالة الطلب",key:"status",width:28},{header:"عدد الطلبات",key:"count",width:20}];ws.addRows(statuses.map(s=>({status:statusLabels[s],count:all.filter(o=>o.status===s).length})));setup(ws);await protect(ws);
+    ws=wb.addWorksheet("أفضل المنتجات",{views:[{rightToLeft:true}]});ws.columns=[{header:"المنتج",key:"product",width:36},{header:"الكمية المباعة",key:"units",width:20},{header:"قيمة المبيعات",key:"sales",width:24}];ws.addRows(top.map(p=>({product:p.name,units:p.units,sales:p.sales})));ws.getColumn(3).numFmt='#,##0.00';setup(ws);await protect(ws);
+    const buffer=await wb.xlsx.writeBuffer();const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="MH-Reports-"+from+"-"+to+".xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("تم تجهيز ملف Excel المحمي");
+   }catch(e){console.error(e);toast("تعذر إنشاء ملف Excel: "+(e?.message||"خطأ غير معروف"))}
+   finally{btn.disabled=false;btn.textContent="تصدير Excel محمي"}
   };
+
  };
  view.querySelector("#applyReports").onclick=load;
  view.querySelector("#exportReports").onclick=()=>toast("جاري تجهيز التقرير");
