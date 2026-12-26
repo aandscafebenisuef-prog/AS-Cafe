@@ -216,7 +216,29 @@ async function sendOrder(){
  }
 
  const savedOrder=created.data.order;
- const lines=state.cart.map(function(i){const mods=i.mods&&i.mods.length?" ("+i.mods.map(function(m){return m.name}).join("، ")+")":"";return "• "+i.product.name+mods+" × "+i.qty+" — "+money(i.unit*i.qty)+(i.note?"\n  ملاحظة: "+i.note:"")}).join("\n");
+ const waDefaults={order_number:true,customer_name:true,customer_phone:true,table_number:true,items:true,item_prices:true,modifiers:true,item_notes:true,subtotal:true,tax:true,service:true,total:true,order_note:true};
+ const waFields={...waDefaults,...(state.settings?.whatsapp_fields||{})};
+ const lines=state.cart.map(function(i){
+  let row="• "+i.product.name+" × "+i.qty;
+  if(waFields.modifiers&&i.mods&&i.mods.length)row+=" ("+i.mods.map(function(m){return m.name}).join("، ")+")";
+  if(waFields.item_prices)row+=" — "+money(i.unit*i.qty);
+  if(waFields.item_notes&&i.note)row+="\n  ملاحظة: "+i.note;
+  return row;
+ }).join("\n");
+ const orderParts=["طلب جديد من M&H ☕"];
+ if(waFields.order_number)orderParts.push("رقم الطلب: #"+savedOrder.order_number);
+ if(waFields.customer_name)orderParts.push("اسم العميل: "+customerName);
+ if(waFields.customer_phone)orderParts.push("رقم العميل: "+(payload.customer_phone||"غير مضاف"));
+ if(waFields.table_number)orderParts.push("الطاولة: "+state.table.table_number);
+ if(waFields.items)orderParts.push("","تفاصيل الطلب:",lines);
+ if(waFields.subtotal)orderParts.push("المجموع الفرعي: "+money(savedOrder.subtotal));
+ if(waFields.tax)orderParts.push("الضريبة: "+money(savedOrder.tax_amount));
+ if(waFields.service)orderParts.push("الخدمة: "+money(savedOrder.service_amount));
+ if(waFields.total)orderParts.push("الإجمالي النهائي: "+money(savedOrder.total));
+ if(waFields.order_note&&payload.customer_note)orderParts.push("ملاحظة الطلب: "+payload.customer_note);
+ const orderText=orderParts.filter(Boolean).join("\n");
+ const whatsappNumber=String(state.settings?.whatsapp_number||"201515899765").replace(/\D/g,"");
+ const whatsappUrl="https://wa.me/"+whatsappNumber+"?text="+encodeURIComponent(orderText);
  const orderText=["طلب جديد من M&H ☕","رقم الطلب: #"+savedOrder.order_number,"اسم العميل: "+customerName,"رقم العميل: "+(payload.customer_phone||"غير مضاف"),"الطاولة: "+state.table.table_number,"","تفاصيل الطلب:",lines,"","المجموع الفرعي: "+money(savedOrder.subtotal),"الضريبة: "+money(savedOrder.tax_amount),"الخدمة: "+money(savedOrder.service_amount),"الإجمالي النهائي: "+money(savedOrder.total),payload.customer_note?"ملاحظة الطلب: "+payload.customer_note:""].filter(Boolean).join("\n");
  const whatsappNumber=String(state.settings?.whatsapp_number||"201515899765").replace(/\D/g,"");
  const whatsappUrl="https://wa.me/"+whatsappNumber+"?text="+encodeURIComponent(orderText);
