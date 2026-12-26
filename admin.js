@@ -218,3 +218,6 @@ async function settingsView(){
   const r=await db.from("cafe_settings").update(patch).eq("id",settings.id);
   if(r.error)toast("تعذر الحفظ: "+r.error.message);else{toast("تم حفظ الإعدادات");settings={...settings,...patch}}
  };
+
+}
+boot();
