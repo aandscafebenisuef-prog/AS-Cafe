@@ -116,8 +116,15 @@ async function boot(){
 async function enter(){
   const r=await db.from("staff_profiles").select("*").eq("active",true).eq("role","owner").order("created_at",{ascending:true}).limit(1).maybeSingle();
   profile=r.data||{user_id:null,full_name:"مدير M&H",role:"owner",active:true};
-  if(r.error){toast("تعذر قراءة بيانات المدير: "+r.error.message);return}
+  if(r.error){
+    showMessage("تعذر فتح لوحة الإدارة",r.error.message||"تعذر التحقق من صلاحية الدخول. حاول تحديث الصفحة.");
+    return;
+  }
   const s=await db.from("cafe_settings").select("*").limit(1).maybeSingle();
+  if(s.error){
+    showMessage("تعذر تحميل إعدادات الإدارة",s.error.message||"تعذر الاتصال بقاعدة البيانات.");
+    return;
+  }
   settings=s.data||null;
   $("#staffName").textContent=profile.full_name||"مدير M&H";
   $("#roleName").textContent="OWNER";
