@@ -10,9 +10,7 @@ async function getApiKey(){
   return match[1];
 }
 const ADMIN_TOKEN=(location.hash||"").replace(/^#/,"");
-let ADMIN_SESSION_ID=sessionStorage.getItem("mh_admin_session_id");
-if(!ADMIN_SESSION_ID){ADMIN_SESSION_ID=crypto.randomUUID();sessionStorage.setItem("mh_admin_session_id",ADMIN_SESSION_ID)}
-let profile=null,settings=null,currentView="orders",lockTimer=null,orderMonitorTimer=null,knownOrderIds=null,notificationPermission="default";
+let profile=null,settings=null,currentView="orders",orderMonitorTimer=null,knownOrderIds=null,notificationPermission="default";
 const $=s=>document.querySelector(s);
 const money=n=>Number(n||0).toFixed(2)+" EGP";
 function toast(m){const e=$("#toast");if(!e)return;e.textContent=m;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),2600)}
@@ -60,7 +58,7 @@ async function gateway(body){
     const response=await fetch(ADMIN_GATEWAY,{
       method:"POST",
       headers:{"apikey":apiKey,"Content-Type":"application/json"},
-      body:JSON.stringify({...body,token:ADMIN_TOKEN,sessionId:ADMIN_SESSION_ID}),
+      body:JSON.stringify({...body,token:ADMIN_TOKEN}),
       cache:"no-store",
       signal:controller.signal
     });
@@ -100,11 +98,6 @@ const db={
   functions:{invoke:async(name,opts)=>({data:null,error:{message:"هذه العملية غير متاحة في نظام الإدارة الجديد"}})}
 };
 
-async function lock(action){
-  const r=await gateway({op:"lock",action});
-  if(action==="acquire"||action==="heartbeat")return !!r.data;
-  return !!r.data;
-}
 function showMessage(title,text){
   $("#loginView").classList.remove("hidden");$("#appView").classList.add("hidden");
   $("#loginTitle").textContent=title;$("#loginText").textContent=text;
@@ -115,24 +108,6 @@ async function boot(){
       showMessage("رابط الإدارة غير صالح","يجب فتح صفحة الإدارة باستخدام رابط المدير الخاص.");
       return;
     }
-    const result=await gateway({op:"lock",action:"acquire"});
-    if(result.error){
-      showMessage("تعذر فتح الإدارة",result.error.message);
-      return;
-    }
-    if(!result.data){
-      showMessage("الإدارة قيد الاستخدام","هناك جهاز آخر يستخدم لوحة الإدارة حاليًا.");
-      return;
-    }
-    lockTimer=setInterval(async()=>{
-      const heartbeat=await lock("heartbeat");
-      if(!heartbeat)console.warn("M&H admin heartbeat failed; will retry without closing the page.");
-    },7000);
-    window.addEventListener("pagehide",()=>{
-      try{
-        navigator.sendBeacon(ADMIN_GATEWAY,new Blob([JSON.stringify({token:ADMIN_TOKEN,sessionId:ADMIN_SESSION_ID,op:"lock",action:"release"})],{type:"application/json"}));
-      }catch(_){}
-    });
     await enter();
   }catch(error){
     showMessage("تعذر تشغيل لوحة الإدارة","حدث خطأ أثناء تشغيل الصفحة: "+(error?.message||"خطأ غير معروف."));
