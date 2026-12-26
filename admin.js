@@ -83,6 +83,8 @@ class AdminQuery{
   delete(){this.body.action="delete";return this}
   eq(column,value){this.body.filters.push({op:"eq",column,value});return this}
   neq(column,value){this.body.filters.push({op:"neq",column,value});return this}
+  gte(column,value){this.body.filters.push({op:"gte",column,value});return this}
+  lte(column,value){this.body.filters.push({op:"lte",column,value});return this}
   ilike(column,value){this.body.filters.push({op:"ilike",column,value});return this}
   is(column,value){this.body.filters.push({op:"is",column,value});return this}
   in(column,value){this.body.filters.push({op:"in",column,value});return this}
@@ -265,7 +267,7 @@ async function reports(){
    dailyRows.forEach(([d,v])=>rows.push(["مبيعات يومية",d,v]));
    rows.push([],["حالات الطلبات","الحالة","العدد"]);statuses.forEach(s=>rows.push(["حالة الطلب",statusLabels[s],all.filter(o=>o.status===s).length]));
    rows.push([],["أفضل المنتجات","المنتج","الكمية","قيمة المبيعات"]);top.forEach(p=>rows.push(["منتج",p.name,p.units,p.sales]));
-   const csv="\\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\\r\\n");
+   const csv="\uFEFF"+rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
    const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="MH-Reports-"+from+"-"+to+".csv";a.click();URL.revokeObjectURL(url);
   };
  };
