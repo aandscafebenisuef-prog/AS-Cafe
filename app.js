@@ -86,7 +86,7 @@ async function init(){
  const menuResult=await loadQuery("المنيو",db.functions.invoke("customer-gateway",{body:{action:"get_menu"}}).then(function(r){return r.error?{data:null,error:r.error}:{data:r.data||null,error:null}}));
  const tableResult=await loadQuery("الطاولات",db.functions.invoke("customer-gateway",{body:{action:"get_tables"}}).then(function(r){return r.error?{data:null,error:r.error}:{data:r.data?.tables||[],error:null}}));
  const results=[tableResult,menuResult];
- state.settings=results[1].data?.settings||{tax_percent:14,service_percent:8,cafe_name:"M&H"};
+ state.settings=results[1].data?.settings||{tax_percent:14,service_percent:8,cafe_name:"M&H",whatsapp_number:"201515899765"};
  if(results[0].data&&results[0].data.length){state.tables=results[0].data.sort(function(a,b){return Number(a.table_number)-Number(b.table_number)});}else{state.tables=[];}
  state.categories=results[1].data?.categories||[];state.products=results[1].data?.products||[];state.groups=results[1].data?.groups||[];state.modifiers=results[1].data?.modifiers||[];state.links=results[1].data?.links||[];
  $("#taxRate").textContent=state.settings.tax_percent;$("#serviceRate").textContent=state.settings.service_percent;
@@ -188,7 +188,7 @@ async function sendOrder(){
  if(!state.cart.length)return toast("السلة فارغة");
  const customerName=$("#customerName").value.trim();
  if(!customerName)return toast("اسم الزبون مطلوب قبل تأكيد الطلب");
- const btn=$("#sendOrder");btn.disabled=true;btn.textContent="جاري إرسال الطلب…";
+ const btn=$("#sendOrder");let whatsappWindow=null;try{whatsappWindow=window.open("about:blank","_blank")}catch(e){}btn.disabled=true;btn.textContent="جاري إرسال الطلب…";
 
  const payload={
   action:"create_order",
@@ -210,13 +210,19 @@ async function sendOrder(){
 
  const created=await db.functions.invoke("customer-gateway",{body:payload});
  if(created.error||!created.data?.order){
-  console.error(created.error||created.data);
+  console.error(created.error||created.data);if(whatsappWindow&&!whatsappWindow.closed)whatsappWindow.close();
   btn.disabled=false;btn.textContent="إرسال الطلب →";
   return toast(created.error?.message||created.data?.error||"حصل خطأ أثناء إرسال الطلب");
  }
 
+ const savedOrder=created.data.order;
+ const lines=state.cart.map(function(i){const mods=i.mods&&i.mods.length?" ("+i.mods.map(function(m){return m.name}).join("، ")+")":"";return "• "+i.product.name+mods+" × "+i.qty+" — "+money(i.unit*i.qty)+(i.note?"\n  ملاحظة: "+i.note:"")}).join("\n");
+ const orderText=["طلب جديد من M&H ☕","رقم الطلب: #"+savedOrder.order_number,"اسم العميل: "+customerName,"رقم العميل: "+(payload.customer_phone||"غير مضاف"),"الطاولة: "+state.table.table_number,"","تفاصيل الطلب:",lines,"","المجموع الفرعي: "+money(savedOrder.subtotal),"الضريبة: "+money(savedOrder.tax_amount),"الخدمة: "+money(savedOrder.service_amount),"الإجمالي النهائي: "+money(savedOrder.total),payload.customer_note?"ملاحظة الطلب: "+payload.customer_note:""].filter(Boolean).join("\n");
+ const whatsappNumber=String(state.settings?.whatsapp_number||"201515899765").replace(/\D/g,"");
+ const whatsappUrl="https://wa.me/"+whatsappNumber+"?text="+encodeURIComponent(orderText);
+ if(whatsappWindow&&!whatsappWindow.closed){whatsappWindow.location.href=whatsappUrl}else{toast("تم حفظ الطلب. افتح واتساب لإرسال الطلب للكافيه.");}
  closeCart();
- $("#successNumber").textContent="#"+created.data.order.order_number; renderCustomerInvoice(created.data.order, state.cart);
+ $("#successNumber").textContent="#"+savedOrder.order_number; renderCustomerInvoice(savedOrder, state.cart);
  state.trackingToken=created.data.tracking_token;
  saveTrackingToken(created.data.tracking_token,created.data.order.order_number);
  $("#successModal").classList.remove("hidden");
