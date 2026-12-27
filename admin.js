@@ -221,21 +221,19 @@ async function reports(){
  const savedFrom=localStorage.getItem("mh_reports_from")||dateInputValue(defaultFrom);
  const savedTo=localStorage.getItem("mh_reports_to")||dateInputValue(today);
  const view=$("#view");
- view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+savedFrom+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+savedTo+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير Excel محمي</button></div><div class="notice" id="reportNotice">جاري تحميل التقارير...</div>';
+ view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+savedFrom+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+savedTo+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تحميل التقرير PDF</button></div><div class="notice" id="reportNotice">جاري تحميل التقارير...</div>';
  const load=async()=>{
   const from=$("#reportFrom").value,to=$("#reportTo").value;
   if(!from||!to)return toast("اختار تاريخ البداية والنهاية");
   if(from>to)return toast("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
   localStorage.setItem("mh_reports_from",from);localStorage.setItem("mh_reports_to",to);
-  const start=new Date(from+"T00:00:00").toISOString(),end=new Date(to+"T23:59:59.999").toISOString();
+  const startDate=new Date(from+"T00:00:00").toISOString(),endDate=new Date(to+"T23:59:59.999").toISOString();
   view.querySelector("#reportNotice").textContent="جاري تحميل التقارير...";
-  const r=await db.from("orders").select("id,order_number,status,total,created_at,business_date").gte("created_at",start).lte("created_at",end).order("created_at",{ascending:true}).limit(5000);
+  const r=await db.from("orders").select("id,order_number,status,total,created_at,business_date").gte("created_at",startDate).lte("created_at",endDate).order("created_at",{ascending:true}).limit(5000);
   if(r.error){view.querySelector("#reportNotice").textContent="تعذر تحميل التقارير: "+r.error.message;return}
   const all=r.data||[],completed=all.filter(o=>o.status==="completed");
-  const totalSales=completed.reduce((s,o)=>s+Number(o.total||0),0);
-  const avg=completed.length?totalSales/completed.length:0;
-  const completedIds=completed.map(o=>o.id);
-  let items=[];
+  const totalSales=completed.reduce((s,o)=>s+Number(o.total||0),0),avg=completed.length?totalSales/completed.length:0;
+  const completedIds=completed.map(o=>o.id);let items=[];
   if(completedIds.length){
    const ir=await db.from("order_items").select("order_id,product_name,quantity,line_total").in("order_id",completedIds).limit(10000);
    if(ir.error){view.querySelector("#reportNotice").textContent="تعذر تحميل تفاصيل المنتجات: "+ir.error.message;return}
@@ -247,41 +245,26 @@ async function reports(){
   const statuses=["new","confirmed","preparing","ready","served","completed","cancelled"];
   const statusLabels={new:"جديد",confirmed:"تم التأكيد",preparing:"قيد التحضير",ready:"جاهز",served:"تم التقديم",completed:"مكتمل",cancelled:"ملغي"};
   const products=new Map();
-  items.forEach(i=>{const name=i.product_name||"منتج";const old=products.get(name)||{name,units:0,sales:0};old.units+=Number(i.quantity||0);old.sales+=Number(i.line_total||0);products.set(name,old)});
+  items.forEach(i=>{const name=i.product_name||"منتج",old=products.get(name)||{name,units:0,sales:0};old.units+=Number(i.quantity||0);old.sales+=Number(i.line_total||0);products.set(name,old)});
   const top=[...products.values()].sort((a,b)=>b.units-a.units||b.sales-a.sales).slice(0,5);
-  const maxDaily=Math.max(1,...dailyRows.map(x=>x[1]));
-  const maxTop=Math.max(1,...top.map(x=>x.units));
-  const completedCount=completed.length;
-  const currency=settings?.currency||"EGP";
+  const completedCount=completed.length,currency=settings?.currency||"EGP";
   const fmtMoney=n=>Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+currency;
   let html='<div class="stats report-stats"><div class="stat"><small>إجمالي المبيعات المكتملة</small><b>'+fmtMoney(totalSales)+'</b></div><div class="stat"><small>الطلبات المكتملة</small><b>'+completedCount+'</b></div><div class="stat"><small>متوسط قيمة الطلب</small><b>'+fmtMoney(avg)+'</b></div><div class="stat"><small>إجمالي الطلبات خلال الفترة</small><b>'+all.length+'</b></div></div>';
-  html+='<section class="report-panel"><h3>المبيعات اليومية</h3><div class="report-bars">'+(dailyRows.length?dailyRows.map(([day,value])=>'<div class="report-bar-row"><span>'+escapeReport(day)+'</span><div class="report-bar-track"><i style="width:'+Math.max(1,value/maxDaily*100)+'%"></i></div><b>'+fmtMoney(value)+'</b></div>').join(""):'<div class="notice">لا توجد مبيعات مكتملة في الفترة المحددة.</div>')+'</div></section>';
+  html+='<section class="report-panel"><h3>المبيعات اليومية</h3><div class="report-bars">'+(dailyRows.length?dailyRows.map(([day,value])=>'<div class="report-bar-row"><span>'+escapeReport(day)+'</span><div class="report-bar-track"><i style="width:'+Math.max(1,value/Math.max(1,...dailyRows.map(x=>x[1]))*100)+'%"></i></div><b>'+fmtMoney(value)+'</b></div>').join(""):'<div class="notice">لا توجد مبيعات مكتملة في الفترة المحددة.</div>')+'</div></section>';
   html+='<section class="report-panel"><h3>حالات الطلبات</h3><div class="report-status-grid">'+statuses.map(s=>'<div><span>'+statusLabels[s]+'</span><b>'+all.filter(o=>o.status===s).length+'</b></div>').join("")+'</div></section>';
   html+='<section class="report-panel"><h3>أكثر 5 منتجات مبيعًا</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>المنتج</th><th>الكمية المباعة</th><th>قيمة المبيعات</th></tr></thead><tbody>'+(top.length?top.map(p=>'<tr><td>'+escapeReport(p.name)+'</td><td>'+p.units+'</td><td class="price">'+fmtMoney(p.sales)+'</td></tr>').join(""):'<tr><td colspan="3">لا توجد منتجات مباعة في الفترة.</td></tr>')+'</tbody></table></div></section>';
-  view.querySelector("#reportNotice").remove();
-  const exportBtn=view.querySelector("#exportReports");
-  view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+from+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+to+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تصدير CSV لـ Excel</button></div>'+html;
+  view.innerHTML='<div class="report-filter"><label>من تاريخ <input type="date" id="reportFrom" value="'+from+'"></label><label>إلى تاريخ <input type="date" id="reportTo" value="'+to+'"></label><button class="primary-btn" id="applyReports">تطبيق</button><button class="secondary-btn report-export" id="exportReports">تحميل التقرير PDF</button></div>'+html;
   view.querySelector("#applyReports").onclick=load;
-
-  view.querySelector("#exportReports").onclick=async()=>{
-   if(!window.ExcelJS){toast("مكتبة Excel لم يتم تحميلها. أعد تحميل الصفحة.");return}
-   const btn=view.querySelector("#exportReports");btn.disabled=true;btn.textContent="جاري تجهيز Excel...";
-   try{
-    const wb=new ExcelJS.Workbook();wb.creator="M&H Cafe";wb.subject="تقرير المبيعات";wb.title="M&H - تقرير الإدارة";wb.created=new Date();
-    const navy="243447",gold="D6A84F",pale="F4EBDD",white="FFFFFF",ink="25313D";
-    const setup=ws=>{ws.views=[{state:"frozen",ySplit:1}];ws.properties.defaultRowHeight=22;ws.columns.forEach(c=>{c.width=Math.max(c.width||14,14)});ws.getRow(1).height=30;ws.getRow(1).eachCell(cell=>{cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:navy}};cell.font={name:"Arial",bold:true,color:{argb:white},size:12};cell.alignment={horizontal:"center",vertical:"middle"}});ws.eachRow((row,n)=>{if(n>1){row.eachCell(cell=>{cell.font={name:"Arial",color:{argb:ink},size:11};cell.alignment={vertical:"middle",horizontal:"center"};if(n%2===0)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"F7F8FA"}}})}})};
-    const protect=async ws=>{await ws.protect("MH-Reports-Locked",{selectLockedCells:true,selectUnlockedCells:true,formatCells:false,formatColumns:false,formatRows:false,insertColumns:false,insertRows:false,deleteColumns:false,deleteRows:false,sort:false,autoFilter:false,pivotTables:false})};
-    let ws=wb.addWorksheet("ملخص التقرير",{views:[{rightToLeft:true}]});ws.columns=[{header:"البند",key:"item",width:34},{header:"القيمة",key:"value",width:26}];
-    ws.addRows([["الفترة",from+" إلى "+to],["إجمالي المبيعات المكتملة",totalSales],["عدد الطلبات المكتملة",completedCount],["متوسط قيمة الطلب",avg],["إجمالي الطلبات",all.length],["تاريخ التصدير",new Date().toLocaleString("ar-EG")]]);
-    ws.getColumn(2).numFmt='#,##0.00';setup(ws);await protect(ws);
-    ws=wb.addWorksheet("المبيعات اليومية",{views:[{rightToLeft:true}]});ws.columns=[{header:"التاريخ",key:"date",width:22},{header:"المبيعات",key:"sales",width:24}];ws.addRows(dailyRows.map(([date,sales])=>({date,sales})));ws.getColumn(2).numFmt='#,##0.00';setup(ws);await protect(ws);
-    ws=wb.addWorksheet("حالات الطلبات",{views:[{rightToLeft:true}]});ws.columns=[{header:"حالة الطلب",key:"status",width:28},{header:"عدد الطلبات",key:"count",width:20}];ws.addRows(statuses.map(s=>({status:statusLabels[s],count:all.filter(o=>o.status===s).length})));setup(ws);await protect(ws);
-    ws=wb.addWorksheet("أفضل المنتجات",{views:[{rightToLeft:true}]});ws.columns=[{header:"المنتج",key:"product",width:36},{header:"الكمية المباعة",key:"units",width:20},{header:"قيمة المبيعات",key:"sales",width:24}];ws.addRows(top.map(p=>({product:p.name,units:p.units,sales:p.sales})));ws.getColumn(3).numFmt='#,##0.00';setup(ws);await protect(ws);
-    const buffer=await wb.xlsx.writeBuffer();const blob=new Blob([buffer],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="MH-Reports-"+from+"-"+to+".xlsx";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("تم تجهيز ملف Excel المحمي");
-   }catch(e){console.error(e);toast("تعذر إنشاء ملف Excel: "+(e?.message||"خطأ غير معروف"))}
-   finally{btn.disabled=false;btn.textContent="تصدير Excel محمي"}
+  view.querySelector("#exportReports").onclick=()=>{
+   const printWindow=window.open("","_blank");
+   if(!printWindow){toast("اسمح بفتح النوافذ المنبثقة لتحميل التقرير");return}
+   const generatedAt=new Date().toLocaleString("ar-EG");
+   const dailyTable=dailyRows.length?dailyRows.map(([day,value])=>'<tr><td>'+escapeReport(day)+'</td><td>'+fmtMoney(value)+'</td></tr>').join(""):'<tr><td colspan="2">لا توجد مبيعات مكتملة في الفترة</td></tr>';
+   const statusTable=statuses.map(s=>'<tr><td>'+statusLabels[s]+'</td><td>'+all.filter(o=>o.status===s).length+'</td></tr>').join("");
+   const productTable=top.length?top.map(p=>'<tr><td>'+escapeReport(p.name)+'</td><td>'+p.units+'</td><td>'+fmtMoney(p.sales)+'</td></tr>').join(""):'<tr><td colspan="3">لا توجد منتجات مباعة في الفترة</td></tr>';
+   const reportHtml='<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M&H - تقرير الإدارة</title><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>*{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#263445;font-family:Cairo,Arial,sans-serif;font-size:12px}.sheet{max-width:900px;margin:24px auto;background:#fff;padding:34px 38px;box-shadow:0 8px 30px #18283a18}.hero{background:linear-gradient(120deg,#1d3045,#304b63);color:#fff;padding:25px 28px;border-radius:14px;position:relative;overflow:hidden}.hero:after{content:"";position:absolute;left:-35px;top:-65px;width:190px;height:190px;border:1px solid #d6a84f66;border-radius:50%;box-shadow:0 0 0 18px #ffffff08,0 0 0 38px #ffffff06}.brand{font-size:25px;font-weight:800;letter-spacing:1px}.brand span{color:#e0b65e}.eyebrow{color:#e4c77f;font-size:10px;letter-spacing:2px;font-weight:700}.hero h1{font-size:22px;margin:12px 0 4px}.period{color:#e9edf2;font-size:11px}.meta{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding-top:12px;border-top:1px solid #ffffff30;color:#e4eaf0;font-size:10px}.section{margin-top:25px;break-inside:avoid}.section-title{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:15px;font-weight:800;color:#24384d}.section-title:before{content:"";width:4px;height:20px;border-radius:4px;background:#d6a84f}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metric{border:1px solid #e5e9ef;border-radius:10px;padding:14px 12px;background:linear-gradient(145deg,#fff,#f8f9fb)}.metric small{display:block;color:#718096;font-size:10px;margin-bottom:7px}.metric strong{font-size:15px;color:#24384d;display:block;direction:ltr;text-align:right}.metric:first-child{border-top:3px solid #d6a84f}table{width:100%;border-collapse:collapse;border:1px solid #e4e8ee;border-radius:8px;overflow:hidden}thead{display:table-header-group}th{background:#263b51;color:#fff;font-weight:700}th,td{padding:10px 12px;text-align:right;border-bottom:1px solid #e8ecf1}tbody tr:nth-child(even){background:#f6f8fa}tbody tr:last-child td{border-bottom:0}td:last-child,th:last-child{text-align:center}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:18px}.foot{margin-top:30px;padding-top:12px;border-top:1px solid #e5e9ef;display:flex;justify-content:space-between;color:#7b8794;font-size:9px}.gold{color:#b58a36;font-weight:700}.note{margin-top:12px;color:#7b8794;font-size:9px}@page{size:A4;margin:12mm}@media print{body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{max-width:none;margin:0;padding:0;box-shadow:none}.hero{border-radius:10px}.section{break-inside:avoid}.metric,table{break-inside:avoid}.foot{position:relative}}@media(max-width:650px){.sheet{padding:20px}.cards{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}.meta{flex-direction:column}}</style></head><body><main class="sheet"><header class="hero"><div class="brand">M<span>&</span>H</div><div class="eyebrow">CAFÉ · MANAGEMENT REPORT</div><h1>تقرير الأداء والمبيعات</h1><div class="period">الفترة من '+escapeReport(from)+' إلى '+escapeReport(to)+'</div><div class="meta"><span>تاريخ الإصدار: '+escapeReport(generatedAt)+'</span><span>تقرير إداري · سري</span></div></header><section class="section"><h2 class="section-title">الملخص التنفيذي</h2><div class="cards"><div class="metric"><small>إجمالي المبيعات المكتملة</small><strong>'+fmtMoney(totalSales)+'</strong></div><div class="metric"><small>الطلبات المكتملة</small><strong>'+completedCount+'</strong></div><div class="metric"><small>متوسط قيمة الطلب</small><strong>'+fmtMoney(avg)+'</strong></div><div class="metric"><small>إجمالي الطلبات</small><strong>'+all.length+'</strong></div></div></section><section class="section"><h2 class="section-title">المبيعات اليومية</h2><table><thead><tr><th>التاريخ</th><th>إجمالي المبيعات</th></tr></thead><tbody>'+dailyTable+'</tbody></table></section><div class="two-col"><section class="section"><h2 class="section-title">توزيع حالات الطلبات</h2><table><thead><tr><th>الحالة</th><th>عدد الطلبات</th></tr></thead><tbody>'+statusTable+'</tbody></table></section><section class="section"><h2 class="section-title">أفضل المنتجات مبيعًا</h2><table><thead><tr><th>المنتج</th><th>الكمية</th><th>المبيعات</th></tr></thead><tbody>'+productTable+'</tbody></table></section></div><footer class="foot"><span>M&H CAFÉ · تقرير مولّد آليًا من لوحة الإدارة</span><span class="gold">CONFIDENTIAL · '+escapeReport(from)+' / '+escapeReport(to)+'</span></footer><p class="note">الأرقام المالية في هذا التقرير تحتسب الطلبات المكتملة فقط، وفق بيانات النظام وقت التصدير.</p></main><script>window.addEventListener("load",()=>setTimeout(()=>window.print(),700));<\/script></body></html>';
+   printWindow.document.open();printWindow.document.write(reportHtml);printWindow.document.close();
   };
-
  };
  view.querySelector("#applyReports").onclick=load;
  await load();
