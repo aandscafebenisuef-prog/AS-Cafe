@@ -230,9 +230,8 @@ async function reports(){
   if(!from||!to)return toast("اختار تاريخ البداية والنهاية");
   if(from>to)return toast("تاريخ البداية يجب أن يكون قبل تاريخ النهاية");
   localStorage.setItem("mh_reports_from",from);localStorage.setItem("mh_reports_to",to);
-  const startDate=new Date(from+"T00:00:00").toISOString(),endDate=new Date(to+"T23:59:59.999").toISOString();
   view.querySelector("#reportNotice").textContent="جاري تحميل التقارير...";
-  const r=await db.from("orders").select("id,order_number,status,total,created_at,business_date").gte("created_at",startDate).lte("created_at",endDate).order("created_at",{ascending:true}).limit(5000);
+  const r=await db.from("orders").select("id,order_number,status,total,created_at,business_date").gte("business_date",from).lte("business_date",to).order("created_at",{ascending:true}).limit(5000);
   if(r.error){view.querySelector("#reportNotice").textContent="تعذر تحميل التقارير: "+r.error.message;return}
   const all=r.data||[],completed=all.filter(o=>o.status==="completed");
   const totalSales=completed.reduce((s,o)=>s+Number(o.total||0),0),avg=completed.length?totalSales/completed.length:0;
