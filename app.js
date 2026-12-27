@@ -239,9 +239,6 @@ async function sendOrder(){
  const orderText=orderParts.filter(Boolean).join("\n");
  const whatsappNumber=String(state.settings?.whatsapp_number||"201515899765").replace(/\D/g,"");
  const whatsappUrl="https://wa.me/"+whatsappNumber+"?text="+encodeURIComponent(orderText);
- const orderText=["طلب جديد من M&H ☕","رقم الطلب: #"+savedOrder.order_number,"اسم العميل: "+customerName,"رقم العميل: "+(payload.customer_phone||"غير مضاف"),"الطاولة: "+state.table.table_number,"","تفاصيل الطلب:",lines,"","المجموع الفرعي: "+money(savedOrder.subtotal),"الضريبة: "+money(savedOrder.tax_amount),"الخدمة: "+money(savedOrder.service_amount),"الإجمالي النهائي: "+money(savedOrder.total),payload.customer_note?"ملاحظة الطلب: "+payload.customer_note:""].filter(Boolean).join("\n");
- const whatsappNumber=String(state.settings?.whatsapp_number||"201515899765").replace(/\D/g,"");
- const whatsappUrl="https://wa.me/"+whatsappNumber+"?text="+encodeURIComponent(orderText);
  if(whatsappWindow&&!whatsappWindow.closed){whatsappWindow.location.href=whatsappUrl}else{toast("تم حفظ الطلب. افتح واتساب لإرسال الطلب للكافيه.");}
  closeCart();
  $("#successNumber").textContent="#"+savedOrder.order_number; renderCustomerInvoice(savedOrder, state.cart);
