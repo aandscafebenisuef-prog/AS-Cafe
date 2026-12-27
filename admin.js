@@ -156,12 +156,15 @@ async function orders(){
  const byOrder=new Map();items.forEach(i=>{if(!byOrder.has(i.order_id))byOrder.set(i.order_id,[]);byOrder.get(i.order_id).push(i)});
  const modsByItem=new Map();mods.forEach(m=>{if(!modsByItem.has(m.order_item_id))modsByItem.set(m.order_item_id,[]);modsByItem.get(m.order_item_id).push(m)});
  const open=rows.filter(x=>x.status!=="completed"&&x.status!=="cancelled");
- const savedFrom=localStorage.getItem("as_cafe_sales_from")||new Date().toISOString().slice(0,10);
- const savedTo=localStorage.getItem("as_cafe_sales_to")||new Date().toISOString().slice(0,10);
- const fromDate=new Date(savedFrom+"T00:00:00"),toDate=new Date(savedTo+"T23:59:59.999");
- const inPeriod=rows.filter(x=>{const d=new Date(x.created_at);return !Number.isNaN(d.getTime())&&d>=fromDate&&d<=toDate&&x.status!=="cancelled"});
- const rev=inPeriod.reduce((s,x)=>s+Number(x.total||0),0);
- let html='<div class="accounting-period"><strong>📊 مدة المحاسبة</strong><label>من <input type="date" id="salesFrom" value="'+savedFrom+'"></label><label>إلى <input type="date" id="salesTo" value="'+savedTo+'"></label><button class="primary-btn" id="applySalesPeriod">حساب</button><span class="period-count">'+inPeriod.length+' طلب داخل الفترة</span></div><div class="stats"><div class="stat"><small>إجمالي الطلبات</small><b>'+rows.length+'</b></div><div class="stat"><small>طلبات مفتوحة</small><b>'+open.length+'</b></div><div class="stat"><small>جاهزة</small><b>'+rows.filter(x=>x.status==="ready").length+'</b></div><div class="stat"><small>إجمالي المبيعات للفترة</small><b>'+money(rev)+'</b></div></div><div class="toolbar"><button class="danger-btn" id="clearOrderHistory">🗑 مسح سجل الطلبات بالكامل</button></div><div class="orders">';
+ const todayLocal=dateInputValue(new Date());
+ const savedFrom=localStorage.getItem("as_cafe_sales_from")||todayLocal;
+ const savedTo=localStorage.getItem("as_cafe_sales_to")||todayLocal;
+ const periodResult=await db.from("orders").select("id,status").gte("business_date",savedFrom).lte("business_date",savedTo).neq("status","cancelled").limit(10000);
+ const salesResult=await db.from("orders").select("total").eq("status","completed").gte("business_date",savedFrom).lte("business_date",savedTo).limit(10000);
+ const periodCount=periodResult.error?null:(periodResult.data||[]).length;
+ const rev=salesResult.error?null:(salesResult.data||[]).reduce((sum,order)=>sum+Number(order.total||0),0);
+ const salesDisplay=rev===null?"تعذر الحساب":money(rev);
+ let html='<div class="accounting-period"><strong>📊 مدة المحاسبة</strong><label>من <input type="date" id="salesFrom" value="'+savedFrom+'"></label><label>إلى <input type="date" id="salesTo" value="'+savedTo+'"></label><button class="primary-btn" id="applySalesPeriod">حساب</button><span class="period-count">'+inPeriod.length+' طلب داخل الفترة</span></div><div class="stats"><div class="stat"><small>إجمالي الطلبات</small><b>'+rows.length+'</b></div><div class="stat"><small>طلبات مفتوحة</small><b>'+open.length+'</b></div><div class="stat"><small>جاهزة</small><b>'+rows.filter(x=>x.status==="ready").length+'</b></div><div class="stat"><small>إجمالي المبيعات للفترة</small><b>'+salesDisplay+'</b></div></div>'+(salesResult.error?'<div class="notice">تعذر حساب إجمالي المبيعات: '+String(salesResult.error.message||'خطأ غير معروف')+'</div>':'')+'<div class="toolbar"><button class="danger-btn" id="clearOrderHistory">🗑 مسح سجل الطلبات بالكامل</button></div><div class="orders">';
  html+=rows.length?rows.map(o=>{
   const orderItems=byOrder.get(o.id)||[];
   const itemsHtml=orderItems.length?orderItems.map(i=>{
